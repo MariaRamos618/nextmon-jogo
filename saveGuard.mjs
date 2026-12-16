@@ -302,6 +302,22 @@ function checkSave(rawJson, opts) {
     mergeBack(badges, cleanIdList(ctx, prev.badges, BADGE_IDS, 8, "insígnia"), "insígnia");
     mergeBack(megaDex, cleanIdList(ctx, prev.megaDex, MEGA_FORM_IDS, 200, "Mega registrada"), "registro Mega");
   }
+  if (!ctx.admVerified) {
+    const GYM_ORDER = ["brock", "misty", "surge", "erika", "koga", "sabrina", "blaine", "giovanni"];
+    const prevBadges = prev ? cleanIdList(ctx, prev.badges, BADGE_IDS, 8, "insígnia") : [];
+    for (let i = badges.length - 1;i >= 0; i -= 1) {
+      const id = badges[i];
+      if (prevBadges.includes(id))
+        continue;
+      const idx = GYM_ORDER.indexOf(id);
+      const missing = GYM_ORDER.slice(0, idx).filter((prevId) => !badges.includes(prevId));
+      if (missing.length) {
+        badges.splice(i, 1);
+        note(ctx, `insígnia ${id} fora da ordem removida (faltam: ${missing.join(", ")})`);
+        warn(ctx, `insígnia ${id} tentou entrar sem as anteriores`);
+      }
+    }
+  }
   const statsRaw = isObj(parsed.stats) ? parsed.stats : {};
   const stats = {
     caught: clampInt(statsRaw.caught, 0, STAT_MAX) ?? 0,
