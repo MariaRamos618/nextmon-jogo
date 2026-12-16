@@ -62,9 +62,13 @@ function cleanCreature(ctx, raw) {
   const xpCap = Math.floor(12 * Math.pow(level, 1.35)) * 4 + 100;
   const xp = clampInt(raw.xp, 0, xpCap) ?? 0;
   let uid = cleanText(raw.uid, 48);
-  if (!uid || ctx.seenUids.has(uid)) {
+  if (uid && ctx.seenUids.has(uid)) {
+    note(ctx, "Pokémon duplicado (mesmo uid) descartado");
+    return null;
+  }
+  if (!uid) {
     uid = `srv-${Math.random().toString(36).slice(2, 10)}-${ctx.seenUids.size}`;
-    note(ctx, "uid de Pokémon duplicado/ausente regenerado");
+    note(ctx, "uid de Pokémon ausente regenerado");
   }
   ctx.seenUids.add(uid);
   const out = { uid, speciesId, level, xp, hp };
@@ -209,9 +213,30 @@ function checkSave(rawJson, opts) {
     } catch {}
   }
   const prev = ctx.prev;
+  const seqOf = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
+  const incomingSeq = seqOf(parsed.saveSeq);
+  const prevSeq = prev ? seqOf(prev.saveSeq) : null;
+  if (prev && incomingSeq !== null && prevSeq !== null && incomingSeq < prevSeq) {
+    return {
+      ok: true,
+      data: opts.previousJson ?? rawJson,
+      corrections: ["gravação atrasada ignorada (save atual preservado)"],
+      warnings: [],
+      error: ""
+    };
+  }
   const partyRaw = parsed.party;
   const pcRaw = Array.isArray(parsed.pc) ? parsed.pc : [];
-  const cleaned = [...partyRaw, ...pcRaw].slice(0, 6 + PC_MAX).map((c) => cleanCreature(ctx, c)).filter((c) => c !== null);
+  const cleanedAll = [...partyRaw, ...pcRaw].slice(0, 6 + PC_MAX).map((c) => cleanCreature(ctx, c)).filter((c) => c !== null);
+  const sameRecord = (a, b) => a.speciesId === b.speciesId && a.level === b.level && a.xp === b.xp && a.hp === b.hp && Boolean(a.shiny) === Boolean(b.shiny) && (a.nature ?? "") === (b.nature ?? "") && (a.size ?? 0) === (b.size ?? 0) && Boolean(a.boss) === Boolean(b.boss) && (a.heldItem ?? null) === (b.heldItem ?? null) && (a.raidCount ?? 0) === (b.raidCount ?? 0);
+  const cleaned = [];
+  for (const c of cleanedAll) {
+    if (typeof c.uid === "string" && c.uid.startsWith("srv-") && cleaned.some((k) => sameRecord(k, c))) {
+      note(ctx, "Pokémon fantasma duplicado removido (registro idêntico)");
+      continue;
+    }
+    cleaned.push(c);
+  }
   if (partyRaw.length > 6)
     note(ctx, "time com mais de 6 Pokémon: extras foram pro PC");
   if (cleaned.length === 0) {
@@ -326,6 +351,12 @@ function checkSave(rawJson, opts) {
     chopped: clampInt(statsRaw.chopped, 0, STAT_MAX) ?? 0,
     raidWins: clampInt(statsRaw.raidWins, 0, STAT_MAX) ?? 0
   };
+  if (prev && !ctx.admVerified && isObj(prev.stats)) {
+    stats.caught = Math.max(stats.caught, clampInt(prev.stats.caught, 0, STAT_MAX) ?? 0);
+    stats.trainerWins = Math.max(stats.trainerWins, clampInt(prev.stats.trainerWins, 0, STAT_MAX) ?? 0);
+    stats.chopped = Math.max(stats.chopped, clampInt(prev.stats.chopped, 0, STAT_MAX) ?? 0);
+    stats.raidWins = Math.max(stats.raidWins, clampInt(prev.stats.raidWins, 0, STAT_MAX) ?? 0);
+  }
   const questRaw = isObj(parsed.quest) ? parsed.quest : {};
   const quest = {
     pyramidFound: questRaw.pyramidFound === true,
@@ -348,11 +379,16 @@ function checkSave(rawJson, opts) {
   };
   const eggs = [];
   if (Array.isArray(parsed.eggs)) {
+    const eggIds = new Set;
     for (const e of parsed.eggs.slice(0, 3)) {
       if (!isObj(e) || typeof e.speciesId !== "string" || !(e.speciesId in SPECIES_HP))
         continue;
+      const eggId = cleanText(e.id, 48) || `ovo-${eggs.length}`;
+      if (eggIds.has(eggId))
+        continue;
+      eggIds.add(eggId);
       eggs.push({
-        id: cleanText(e.id, 48) || `ovo-${eggs.length}`,
+        id: eggId,
         speciesId: e.speciesId,
         steps: clampInt(e.steps, 0, 1e5) ?? 0,
         need: clampInt(e.need, 1, 1e5) ?? 260
@@ -386,6 +422,17 @@ function checkSave(rawJson, opts) {
       }
     }
   }
+  const mergeCounterForward = (raw, prevRaw) => {
+    const outMap = cleanCounterMap(raw, 32);
+    if (prev && !ctx.admVerified) {
+      for (const [k, v] of Object.entries(cleanCounterMap(prevRaw, 32))) {
+        outMap[k] = Math.max(outMap[k] ?? 0, v);
+      }
+    }
+    return outMap;
+  };
+  const caughtByType = mergeCounterForward(parsed.caughtByType, prev?.caughtByType);
+  const winsByType = mergeCounterForward(parsed.winsByType, prev?.winsByType);
   const companionUid = typeof parsed.companionUid === "string" && ctx.seenUids.has(parsed.companionUid) ? parsed.companionUid : null;
   const companionPickUid = typeof parsed.companionPickUid === "string" && ctx.seenUids.has(parsed.companionPickUid) ? parsed.companionPickUid : null;
   const out = {
@@ -418,8 +465,8 @@ function checkSave(rawJson, opts) {
     eggs,
     darkraiQuest,
     legendFlags,
-    caughtByType: cleanCounterMap(parsed.caughtByType, 32),
-    winsByType: cleanCounterMap(parsed.winsByType, 32),
+    caughtByType,
+    winsByType,
     starterSwapV: clampInt(parsed.starterSwapV, 0, 100) ?? 0,
     badges,
     leagueStage: clampInt(parsed.leagueStage, 0, 4) ?? 0,
@@ -427,6 +474,7 @@ function checkSave(rawJson, opts) {
     championWins: Math.max(clampInt(parsed.championWins, 0, STAT_MAX) ?? 0, !ctx.admVerified ? clampInt(prev?.championWins, 0, STAT_MAX) ?? 0 : 0),
     megaDex,
     worldSeed: clampInt(parsed.worldSeed, 1, 4294967295) ?? clampInt(prev?.worldSeed, 1, 4294967295) ?? undefined,
+    saveSeq: Math.max(incomingSeq ?? 0, prevSeq ?? 0) || undefined,
     raidWinIds: Array.isArray(parsed.raidWinIds) ? [...new Set(parsed.raidWinIds.filter((v) => typeof v === "string" && /^[a-z0-9-]{4,64}$/i.test(v)))].slice(-60) : []
   };
   {
