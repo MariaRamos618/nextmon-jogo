@@ -1,0 +1,14 @@
+{
+  "name": "nextmon-jogo",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Nextmon — jogo de fã, sem fins lucrativos, hospedado no Render.",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.13.1"
+  }
+}

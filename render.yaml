@@ -1,0 +1,33 @@
+# Nextmon no Render — Blueprint (cria o jogo + banco de uma vez).
+# NÃO coloque senha nem segredo neste arquivo: ele vai pro GitHub.
+services:
+  - type: web
+    name: nextmon-jogo
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm install --omit=dev
+    startCommand: node server.mjs
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NEXTMON_PUBLIC_MODE
+        value: "1"
+      - key: DATABASE_URL
+        fromDatabase:
+          name: nextmon-db
+          property: connectionString
+      # O Render gera este segredo sozinho. Nunca troque depois do
+      # lançamento, senão os mundos dos jogadores "somem".
+      - key: NEXTMON_PLAYER_KEY_PEPPER
+        generateValue: true
+      # O Render pede este valor na hora de publicar. É a senha secreta
+      # do ADM do jogo (só o Leo digita; não vai pro GitHub nem pro ZIP).
+      - key: NEXTMON_ADM_PASSWORD
+        sync: false
+
+databases:
+  - name: nextmon-db
+    plan: free
+    region: virginia
