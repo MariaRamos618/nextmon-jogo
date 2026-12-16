@@ -478,6 +478,35 @@ function checkSave(rawJson, opts) {
     }
   }
   {
+    const dqRaw = isObj(parsed.dynamaxQuest) ? parsed.dynamaxQuest : {};
+    const dqPrev = prev && isObj(prev.dynamaxQuest) ? prev.dynamaxQuest : {};
+    const winsOf = (v) => {
+      const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : 0;
+      return Math.max(0, Math.min(3, n));
+    };
+    const started = dqRaw.started === true || !ctx.admVerified && dqPrev.started === true;
+    const visitedSpot = dqRaw.visitedSpot === true || !ctx.admVerified && dqPrev.visitedSpot === true;
+    const raidWins = ctx.admVerified ? winsOf(dqRaw.raidWins) : Math.max(winsOf(dqRaw.raidWins), winsOf(dqPrev.raidWins));
+    const prevDone = !ctx.admVerified && dqPrev.done === true;
+    const requirementsMet = started && visitedSpot && raidWins >= 3;
+    const done = prevDone || dqRaw.done === true && requirementsMet;
+    if (dqRaw.done === true && !done) {
+      note(ctx, "missão A Pulseira Gigante marcada como completa sem os passos removida");
+      warn(ctx, "tentativa de injetar Dynamax Band pelo save");
+    }
+    const prevBand = !ctx.admVerified && prev?.dynamaxBand === true && prevDone;
+    const band = done && (parsed.dynamaxBand === true || prevBand);
+    if (parsed.dynamaxBand === true && !band) {
+      note(ctx, "Dynamax Band sem missão completa removida");
+      warn(ctx, "tentativa de injetar Dynamax Band pelo save");
+    }
+    if (started || visitedSpot || raidWins > 0 || done) {
+      out.dynamaxQuest = { started, visitedSpot, raidWins, done };
+    }
+    if (band)
+      out.dynamaxBand = true;
+  }
+  {
     const xpOf = (v) => {
       const n = typeof v === "number" && Number.isFinite(v) ? Math.floor(v) : 0;
       return Math.max(0, Math.min(900000, n));
@@ -525,6 +554,28 @@ function checkSave(rawJson, opts) {
       legendCape: mergedFlag("legendCape") || rewards.has(80),
       megaChoicePending
     };
+  }
+  {
+    const validTrades = new Set([
+      "marina-staryu",
+      "theo-abra",
+      "lila-eevee",
+      "rui-graveler",
+      "vera-porygon",
+      "sofia-kadabra",
+      "bento-onix",
+      "nina-gastly"
+    ]);
+    const done = new Set;
+    for (const src of ctx.admVerified ? [parsed.tradeDone] : [parsed.tradeDone, prev?.tradeDone]) {
+      if (Array.isArray(src)) {
+        for (const v of src)
+          if (typeof v === "string" && validTrades.has(v))
+            done.add(v);
+      }
+    }
+    if (done.size)
+      out.tradeDone = [...done];
   }
   const lureUntil = clampNum(parsed.lureUntil, 0, ctx.now + 10 * 60000);
   if (lureUntil !== null && lureUntil > 0)
