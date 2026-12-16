@@ -11,7 +11,7 @@
  * - Ao atualizar, caches antigos são apagados na ativação; o progresso
  *   do jogador não fica no cache, então nada se perde.
  */
-const CACHE_VERSION = "nextmon-pwa-v31";
+const CACHE_VERSION = "nextmon-pwa-v32";
 const SHELL_CACHE = `${CACHE_VERSION}-shell`;
 const ASSET_CACHE = `${CACHE_VERSION}-assets`;
 
