@@ -535,6 +535,11 @@ async function serveStatic(req, res, pathname) {
   const baseName = rel.split("/").filter(Boolean).pop() ?? "";
   const allowed = baseName === "index.html" || baseName === "sw.js"
     || baseName === "manifest.webmanifest"
+    // APK Android (TWA): verificação Digital Asset Links. O pedido
+    // /.well-known/assetlinks.json vira o arquivo plano assetlinks.json
+    // da raiz (só existe depois que a chave do APK é criada — ver
+    // LEIA-ME-V23.txt). Sem ele servido, o APK abre com a barra do Chrome.
+    || baseName === "assetlinks.json"
     || /\.(?:png|jpe?g|webp|svg|ico|css)$/i.test(baseName)
     || /^index-[A-Za-z0-9_-]+\.js$/i.test(baseName);
   if (!allowed) { res.writeHead(404, SECURITY_HEADERS); return res.end("Não encontrado."); }
@@ -545,7 +550,7 @@ async function serveStatic(req, res, pathname) {
     if (!info.isFile()) throw new Error("not file");
     const body = await readFile(filePath);
     const base = filePath.split("/").pop();
-    const cache = ["index.html", "sw.js", "manifest.webmanifest"].includes(base)
+    const cache = ["index.html", "sw.js", "manifest.webmanifest", "assetlinks.json"].includes(base)
       ? "no-cache" : "public, max-age=31536000, immutable";
     res.writeHead(200, { ...SECURITY_HEADERS,
       "content-type": MIME[extname(filePath)] ?? "application/octet-stream",
