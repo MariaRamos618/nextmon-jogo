@@ -17,19 +17,116 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Nextmon" />
+    <!-- Carregamento imediato (celular antigo/fraco): esta telinha roxa
+         mora no próprio HTML, com CSS simples, e aparece ANTES do
+         arquivo pesado do jogo baixar/rodar — nada de tela branca.
+         Quando o jogo monta, ele substitui esta tela pela tela de
+         carregamento Pokémon completa. -->
+    <style>
+      html, body { margin: 0; padding: 0; height: 100%; background: #14082e; }
+      #nextmon-boot {
+        position: fixed; top: 0; right: 0; bottom: 0; left: 0;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 14px; padding: 24px; box-sizing: border-box; text-align: center;
+        background: radial-gradient(circle at 50% 38%, #3d1a7a 0%, #1d0b45 55%, #14082e 100%);
+        color: #ffffff; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      }
+      #nextmon-boot .logo {
+        font-size: 40px; font-weight: 900; letter-spacing: 3px; line-height: 1;
+        text-shadow: 0 0 24px rgba(168, 92, 255, 0.95);
+      }
+      #nextmon-boot .sub { font-size: 14px; font-weight: 700; color: #c99aff; }
+      #nextmon-boot .ball-wrap { position: relative; width: 92px; height: 92px; margin: 8px 0 2px; }
+      #nextmon-boot .ring {
+        position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 50%;
+        border: 4px solid rgba(201, 154, 255, 0.3); border-top-color: #ffd166;
+        -webkit-animation: nextmon-spin 1s linear infinite; animation: nextmon-spin 1s linear infinite;
+      }
+      #nextmon-boot .ball {
+        position: absolute; top: 16px; left: 16px; width: 60px; height: 60px; border-radius: 50%;
+        background: linear-gradient(to bottom, #e3350d 0%, #e3350d 46%, #22252b 46%, #22252b 54%, #f4f7fa 54%, #f4f7fa 100%);
+        box-shadow: 0 0 26px rgba(227, 53, 13, 0.75);
+        -webkit-animation: nextmon-spin 1.6s linear infinite; animation: nextmon-spin 1.6s linear infinite;
+      }
+      #nextmon-boot .ball:after {
+        content: ""; position: absolute; top: 50%; left: 50%; width: 18px; height: 18px;
+        margin: -11px 0 0 -11px; border-radius: 50%; background: #ffffff; border: 4px solid #22252b;
+      }
+      @-webkit-keyframes nextmon-spin { from { -webkit-transform: rotate(0deg); } to { -webkit-transform: rotate(360deg); } }
+      @keyframes nextmon-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      #nextmon-boot .loading { font-size: 20px; font-weight: 800; }
+      #nextmon-boot .tip { font-size: 14px; font-weight: 600; color: #ffe9a8; max-width: 520px; }
+      #nextmon-boot .msg { font-size: 16px; font-weight: 600; line-height: 1.5; max-width: 520px; color: #e3c8ff; }
+      #nextmon-boot button {
+        min-height: 48px; padding: 12px 28px; border-radius: 999px; border: 2px solid #ffd166;
+        background: #4a14a8; color: #ffffff; font-size: 17px; font-weight: 800; cursor: pointer;
+      }
+    </style>
     <!-- Os <link> do manifest e dos ícones entram no dist/index.html pelo
          passo PWA do build (client/build.mjs): o bundler tentaria resolver
          esses hrefs como arquivos-fonte e quebraria o build. -->
     
-  <link rel="stylesheet" crossorigin href="./assets/index-7f61p1k5.css"><script type="module" crossorigin src="./assets/index-f2p4w495.js"></script>    <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="stylesheet" crossorigin href="./assets/index-g6g01ypz.css"><script type="module" crossorigin src="./assets/index-jzmjgm30.js"></script>    <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="./icons/icon-512.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="./icons/icon-180.png" />
       <meta name="nextmon-save-scope" content="player" />
   </head>
   <body>
-    <div
-      data-generated-space-root=""
-    ></div>
+    <div data-generated-space-root="">
+      <div id="nextmon-boot" role="status" aria-label="Carregando o Nextmon">
+        <div class="logo">NEXTMON</div>
+        <div class="sub">Uma lenda está prestes a despertar…</div>
+        <div class="ball-wrap" aria-hidden="true"><div class="ring"></div><div class="ball"></div></div>
+        <div class="loading">Carregando...</div>
+        <div class="tip" id="nextmon-boot-tip">💡 Dica: enfraquece o Pokémon antes de jogar a Poké Bola.</div>
+      </div>
+    </div>
+    <noscript>
+      <div style="position:fixed;top:0;right:0;bottom:0;left:0;background:#14082e;color:#fff;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font-family:system-ui,sans-serif;font-weight:700;">
+        O Nextmon precisa do JavaScript ligado pra abrir. Ativa o JavaScript no navegador e tenta de novo. 💜
+      </div>
+    </noscript>
+    <script>
+      // Vigia de abertura em JavaScript bem simples (ES5), pra rodar
+      // até em Chrome/WebView antigo: se o jogo não montar em 14s
+      // (internet lenta, aparelho fraco, navegador velho) ou der erro
+      // antes de abrir, troca a telinha por um aviso amigável em
+      // português com botão de tentar de novo — nunca tela branca.
+      (function () {
+        var shown = false;
+        function showHelp(reason) {
+          if (shown || window.__nextmonBooted) return;
+          shown = true;
+          var el = document.getElementById("nextmon-boot");
+          if (!el) return;
+          el.innerHTML =
+            '<div class="logo">NEXTMON</div>' +
+            '<div class="msg">Ops! O jogo demorou pra abrir neste celular. 💜<br><br>' +
+            reason + '<br><br>' +
+            'Teu progresso está salvo, não se preocupa.</div>' +
+            '<button type="button" onclick="window.location.reload()">🔄 Tentar de novo</button>' +
+            '<div class="tip">Dica: fecha outros aplicativos, confere a internet e, se der, atualiza o Chrome na Play Store.</div>';
+        }
+        // Sem WebGL o mundo 3D não desenha: avisa já na telinha, mas
+        // continua tentando abrir (o lobby ainda pode carregar).
+        try {
+          var canvas = document.createElement("canvas");
+          var gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+          if (!gl) {
+            var tip = document.getElementById("nextmon-boot-tip");
+            if (tip) tip.innerHTML = "⚠️ Este celular/navegador parece não ter WebGL (o 3D do jogo). Se travar, atualiza o Chrome e tenta de novo.";
+          }
+        } catch (e) { /* segue o carregamento */ }
+        window.addEventListener("error", function () {
+          setTimeout(function () {
+            showHelp("Parece que o navegador deste aparelho é antigo demais pra versão atual do jogo.");
+          }, 2500);
+        }, true);
+        setTimeout(function () {
+          showHelp("Pode ser internet lenta ou o aparelho precisando de um tempinho. Espera um pouco ou toca em tentar de novo.");
+        }, 14000);
+      })();
+    </script>
   </body>
 </html>
