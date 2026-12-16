@@ -351,7 +351,7 @@ const actions = {
     if (typeof args.data !== "string" || args.data.length < 2
         || args.data.length > 2_000_000) throw new UserError("Save inválido.");
     if (!(await rateLimit(`save:${hash}`, 240, 60_000))) {
-      return { ok: false, corrected: false,
+      return { ok: false, corrected: false, stale: false, seq: 0, data: null,
         error: "Muitas gravações seguidas. Espera um pouquinho e tenta salvar de novo." };
     }
     await ensurePlayer(hash);
@@ -360,7 +360,13 @@ const actions = {
       admVerified: await admRecent(hash), previousJson: previous });
     if (!check.ok) {
       await logSecurity("save-recusado", check.error, slot, hash);
-      return { ok: false, error: check.error, corrected: false };
+      return { ok: false, error: check.error, corrected: false, stale: false, seq: 0, data: null };
+    }
+    if (check.stale) {
+      // Sessão antiga (outro aparelho/aba/lobby velho): nada é
+      // gravado e o cliente adota o save atual do servidor (v37).
+      await logSecurity("save-sessao-antiga", check.corrections.join("; "), slot, hash);
+      return { ok: true, error: "", corrected: true, stale: true, seq: check.seq, data: check.data };
     }
     if (previous && previous !== check.data) await backupSave(hash, slot, previous);
     await writeRow("player_saves", hash, slot, check.data);
@@ -370,7 +376,7 @@ const actions = {
     if (check.warnings.length) {
       await logSecurity("save-suspeito", check.warnings.join("; "), slot, hash);
     }
-    return { ok: true, error: "", corrected: check.corrections.length > 0 };
+    return { ok: true, error: "", corrected: check.corrections.length > 0, stale: false, seq: check.seq, data: null };
   },
   async resetGame(args) {
     const hash = needPlayerKey(args);
