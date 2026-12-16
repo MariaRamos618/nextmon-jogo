@@ -200,10 +200,10 @@ function checkSave(rawJson, opts) {
   try {
     parsed = JSON.parse(rawJson);
   } catch {
-    return { ok: false, data: "", corrections: [], warnings: [], error: "Save não é um JSON válido." };
+    return { ok: false, data: "", corrections: [], warnings: [], error: "Save não é um JSON válido.", stale: false, seq: 0 };
   }
   if (!isObj(parsed) || parsed.v !== 1 || !Array.isArray(parsed.party)) {
-    return { ok: false, data: "", corrections: [], warnings: [], error: "Isso não parece um save do Nextmon." };
+    return { ok: false, data: "", corrections: [], warnings: [], error: "Isso não parece um save do Nextmon.", stale: false, seq: 0 };
   }
   if (opts.previousJson) {
     try {
@@ -216,13 +216,27 @@ function checkSave(rawJson, opts) {
   const seqOf = (v) => typeof v === "number" && Number.isFinite(v) && v > 0 ? Math.floor(v) : null;
   const incomingSeq = seqOf(parsed.saveSeq);
   const prevSeq = prev ? seqOf(prev.saveSeq) : null;
+  const baseSeq = typeof parsed.baseSeq === "number" && Number.isFinite(parsed.baseSeq) ? Math.max(0, Math.floor(parsed.baseSeq)) : null;
+  if (prev && prevSeq !== null && baseSeq !== null && baseSeq < prevSeq && incomingSeq !== prevSeq) {
+    return {
+      ok: true,
+      data: opts.previousJson ?? rawJson,
+      corrections: ["gravação de sessão antiga ignorada (save atual preservado)"],
+      warnings: [],
+      error: "",
+      stale: true,
+      seq: prevSeq
+    };
+  }
   if (prev && incomingSeq !== null && prevSeq !== null && incomingSeq < prevSeq) {
     return {
       ok: true,
       data: opts.previousJson ?? rawJson,
       corrections: ["gravação atrasada ignorada (save atual preservado)"],
       warnings: [],
-      error: ""
+      error: "",
+      stale: true,
+      seq: prevSeq
     };
   }
   const partyRaw = parsed.party;
@@ -240,7 +254,7 @@ function checkSave(rawJson, opts) {
   if (partyRaw.length > 6)
     note(ctx, "time com mais de 6 Pokémon: extras foram pro PC");
   if (cleaned.length === 0) {
-    return { ok: false, data: "", corrections: ctx.corrections, warnings: ctx.warnings, error: "Save sem nenhum Pokémon válido." };
+    return { ok: false, data: "", corrections: ctx.corrections, warnings: ctx.warnings, error: "Save sem nenhum Pokémon válido.", stale: false, seq: 0 };
   }
   let party = cleaned.slice(0, Math.min(6, Math.max(1, partyRaw.length)));
   let pc = cleaned.slice(party.length);
@@ -260,7 +274,7 @@ function checkSave(rawJson, opts) {
     note(ctx, "Arceus sem ADM verificado removido (exclusivo do dono)");
     warn(ctx, "tentativa de injetar Arceus sem ADM");
     if (party.length === 0) {
-      return { ok: false, data: "", corrections: ctx.corrections, warnings: ctx.warnings, error: "Save sem nenhum Pokémon válido." };
+      return { ok: false, data: "", corrections: ctx.corrections, warnings: ctx.warnings, error: "Save sem nenhum Pokémon válido.", stale: false, seq: 0 };
     }
   }
   const moneyRaw = parsed.money;
@@ -315,7 +329,24 @@ function checkSave(rawJson, opts) {
   const megaDex = cleanIdList(ctx, parsed.megaDex, MEGA_FORM_IDS, 200, "Mega registrada");
   const visited = cleanIdList(ctx, parsed.visited, null, 200, "lugar visitado");
   const objectivesDone = cleanIdList(ctx, parsed.objectivesDone, null, 100, "objetivo");
+  const rewardGrants = [];
+  for (const src of [parsed.rewardGrants, prev?.rewardGrants]) {
+    if (!Array.isArray(src))
+      continue;
+    for (const v of src) {
+      if (typeof v === "string" && /^[a-z0-9][a-z0-9-]{0,63}$/.test(v) && !rewardGrants.includes(v))
+        rewardGrants.push(v);
+    }
+  }
   if (prev && !ctx.admVerified) {
+    const unionInto = (list, prevList) => {
+      for (const id of prevList)
+        if (!list.includes(id))
+          list.push(id);
+    };
+    unionInto(seen, cleanIdList(ctx, prev.seen, speciesSet, 600, "visto"));
+    unionInto(caught, cleanIdList(ctx, prev.caught, speciesSet, 600, "capturado"));
+    unionInto(visited, cleanIdList(ctx, prev.visited, null, 200, "lugar visitado"));
     const mergeBack = (list, prevList, label) => {
       for (const id of prevList) {
         if (!list.includes(id)) {
@@ -358,24 +389,28 @@ function checkSave(rawJson, opts) {
     stats.raidWins = Math.max(stats.raidWins, clampInt(prev.stats.raidWins, 0, STAT_MAX) ?? 0);
   }
   const questRaw = isObj(parsed.quest) ? parsed.quest : {};
+  const questPrev = prev && !ctx.admVerified && isObj(prev.quest) ? prev.quest : {};
+  const questCount = (key) => Math.max(clampInt(questRaw[key], 0, STAT_MAX) ?? 0, clampInt(questPrev[key], 0, STAT_MAX) ?? 0);
   const quest = {
-    pyramidFound: questRaw.pyramidFound === true,
-    pokestops: clampInt(questRaw.pokestops, 0, STAT_MAX) ?? 0,
-    released: clampInt(questRaw.released, 0, STAT_MAX) ?? 0,
-    hatched: clampInt(questRaw.hatched, 0, STAT_MAX) ?? 0,
-    lureUsed: clampInt(questRaw.lureUsed, 0, STAT_MAX) ?? 0,
-    ballsThrown: clampInt(questRaw.ballsThrown, 0, STAT_MAX) ?? 0,
-    healItems: clampInt(questRaw.healItems, 0, STAT_MAX) ?? 0,
-    dynamax: clampInt(questRaw.dynamax, 0, STAT_MAX) ?? 0
+    pyramidFound: questRaw.pyramidFound === true || questPrev.pyramidFound === true,
+    pokestops: questCount("pokestops"),
+    released: questCount("released"),
+    hatched: questCount("hatched"),
+    lureUsed: questCount("lureUsed"),
+    ballsThrown: questCount("ballsThrown"),
+    healItems: questCount("healItems"),
+    dynamax: questCount("dynamax")
   };
   const dqRaw = isObj(parsed.darkraiQuest) ? parsed.darkraiQuest : {};
+  const dqPrev = prev && !ctx.admVerified && isObj(prev.darkraiQuest) ? prev.darkraiQuest : {};
+  const dqFlag = (key) => dqRaw[key] === true || dqPrev[key] === true;
   const darkraiQuest = {
-    islandFound: dqRaw.islandFound === true,
-    guardianDefeated: dqRaw.guardianDefeated === true,
-    altarKey: dqRaw.altarKey === true,
-    altarFound: dqRaw.altarFound === true,
-    fragmentsPlaced: dqRaw.fragmentsPlaced === true,
-    illusionsDone: dqRaw.illusionsDone === true
+    islandFound: dqFlag("islandFound"),
+    guardianDefeated: dqFlag("guardianDefeated"),
+    altarKey: dqFlag("altarKey"),
+    altarFound: dqFlag("altarFound"),
+    fragmentsPlaced: dqFlag("fragmentsPlaced"),
+    illusionsDone: dqFlag("illusionsDone")
   };
   const eggs = [];
   if (Array.isArray(parsed.eggs)) {
@@ -411,14 +446,19 @@ function checkSave(rawJson, opts) {
     }
   }
   const legendFlags = {};
-  if (isObj(parsed.legendFlags)) {
+  {
     let n = 0;
-    for (const [k, v] of Object.entries(parsed.legendFlags)) {
-      if (n >= 300)
-        break;
-      if (/^[a-z0-9:.-]{1,64}$/i.test(k) && v === true) {
-        legendFlags[k] = true;
-        n += 1;
+    const sources = ctx.admVerified ? [parsed.legendFlags] : [parsed.legendFlags, prev?.legendFlags];
+    for (const src of sources) {
+      if (!isObj(src))
+        continue;
+      for (const [k, v] of Object.entries(src)) {
+        if (n >= 300)
+          break;
+        if (/^[a-z0-9:.-]{1,64}$/i.test(k) && v === true && legendFlags[k] !== true) {
+          legendFlags[k] = true;
+          n += 1;
+        }
       }
     }
   }
@@ -475,6 +515,8 @@ function checkSave(rawJson, opts) {
     megaDex,
     worldSeed: clampInt(parsed.worldSeed, 1, 4294967295) ?? clampInt(prev?.worldSeed, 1, 4294967295) ?? undefined,
     saveSeq: Math.max(incomingSeq ?? 0, prevSeq ?? 0) || undefined,
+    baseSeq: baseSeq ?? undefined,
+    rewardGrants,
     raidWinIds: Array.isArray(parsed.raidWinIds) ? [...new Set(parsed.raidWinIds.filter((v) => typeof v === "string" && /^[a-z0-9-]{4,64}$/i.test(v)))].slice(-60) : []
   };
   {
@@ -681,7 +723,7 @@ function checkSave(rawJson, opts) {
     const bossRewards = Math.max(clampInt(sqRaw.bossRewards, 0, 3) ?? 0, ctx.admVerified ? 0 : clampInt(sqPrev.bossRewards, 0, 3) ?? 0);
     out.summon = { palkia: one("palkia"), dialga: one("dialga"), bossRewards };
   }
-  return { ok: true, data: JSON.stringify(out), corrections: ctx.corrections, warnings: ctx.warnings, error: "" };
+  return { ok: true, data: JSON.stringify(out), corrections: ctx.corrections, warnings: ctx.warnings, error: "", stale: false, seq: Math.max(incomingSeq ?? 0, prevSeq ?? 0) };
 }
 export {
   checkSave
