@@ -515,7 +515,7 @@ const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "strict-origin-when-cross-origin",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
-  "content-security-policy": "default-src 'self'; script-src 'self'; "
+  "content-security-policy": "default-src 'self'; script-src 'self' 'sha256-YcWj5Dq7ip7ppKMMx9l0i7NgZ1VewRuHzZA5mphbv8o='; "
     + "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
     + "media-src 'self' blob:; connect-src 'self'; worker-src 'self'; "
     + "manifest-src 'self'; object-src 'none'; base-uri 'self'; "
