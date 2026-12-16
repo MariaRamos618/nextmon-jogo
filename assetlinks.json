@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.nextmon.jogo",
+        "sha256_cert_fingerprints": ["8A:46:F0:8E:08:18:16:6B:D4:4B:9F:77:47:1B:3B:67:BB:90:81:94:75:03:9B:E0:C9:94:EB:E2:E1:07:DC:84"]
+      }
+    }]
